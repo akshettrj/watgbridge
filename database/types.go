@@ -14,9 +14,9 @@ type MsgIdPair struct {
 	WaChatId      string // Chat JID
 
 	// Telegram
-	TgChatId   int64
-	TgThreadId int64
-	TgMsgId    int64
+	TgChatId   int64 `gorm:"index:idx_msg_id_pairs_tg_chat_msg_thread,priority:1"`
+	TgThreadId int64 `gorm:"index:idx_msg_id_pairs_tg_chat_msg_thread,priority:3"`
+	TgMsgId    int64 `gorm:"index:idx_msg_id_pairs_tg_chat_msg_thread,priority:2"`
 
 	MarkRead sql.NullBool
 	AutoReacted bool

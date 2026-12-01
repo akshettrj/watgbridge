@@ -3,7 +3,25 @@ package database
 import (
 	"testing"
 	"watgbridge/state"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
+
+func TestMsgIdPairTelegramLookupIndex(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to open test database: %v", err)
+	}
+
+	if err := db.AutoMigrate(&MsgIdPair{}); err != nil {
+		t.Fatalf("Failed to migrate message ID pairs: %v", err)
+	}
+
+	if !db.Migrator().HasIndex(&MsgIdPair{}, "idx_msg_id_pairs_tg_chat_msg_thread") {
+		t.Fatal("Expected Telegram chat/message/thread lookup index to exist")
+	}
+}
 
 func TestEphemeralSettingsStorageAndRetrieval(t *testing.T) {
 	// This test verifies that ephemeral settings can be stored and retrieved
