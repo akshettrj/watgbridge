@@ -28,7 +28,7 @@ in
 
     src = localSrc;
 
-    vendorHash = "sha256-+ErBP8K5dUB48B0mIm3lVZ2vXXcIW+UkZrsqb9Y+k30=";
+    vendorHash = "sha256-Ib6WpnOom5UiVn+g2SAz1jmnviiqxk8+fhAh8LGBa3Y=";
 
     subPackages = ["."];
 
