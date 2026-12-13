@@ -45,11 +45,14 @@ func AddTelegramHandlers() {
 		dispatcher = state.State.TelegramDispatcher
 	)
 
+	// gotgbot drops messages from bots unless AllowBot is set. Bot messages
+	// (Telegram bot-to-bot mode) still have to pass TgUpdateIsAuthorized, and
+	// command handlers keep ignoring bots, so bots can never run commands.
 	dispatcher.AddHandlerToGroup(handlers.NewMessage(
 		func(msg *gotgbot.Message) bool {
 			return msg.Chat.Id == cfg.Telegram.TargetChatID
 		}, BridgeTelegramToWhatsAppHandler,
-	), DispatcherForwardHandlerGroup)
+	).SetAllowBot(true), DispatcherForwardHandlerGroup)
 
 	// Handle edited messages from Telegram and mirror edits to WhatsApp
 	// Some versions of gotgbot may not expose a NewEditedMessage helper,
