@@ -30,6 +30,14 @@ func isSelfJID(participantId string) bool {
 }
 
 func MsgIdAddNewPair(waMsgId, participantId, waChatId string, tgChatId, tgMsgId, tgThreadId int64) error {
+	err := msgIdSavePair(waMsgId, participantId, waChatId, tgChatId, tgMsgId, tgThreadId)
+	if err == nil {
+		msgPairWaiters.notify(tgMsgKey{chatId: tgChatId, msgId: tgMsgId})
+	}
+	return err
+}
+
+func msgIdSavePair(waMsgId, participantId, waChatId string, tgChatId, tgMsgId, tgThreadId int64) error {
 
 	db := state.State.Database
 

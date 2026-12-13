@@ -61,7 +61,7 @@ func AddTelegramHandlers() {
 		func(msg *gotgbot.Message) bool {
 			return msg.Chat.Id == cfg.Telegram.TargetChatID && msg.EditDate != 0
 		}, BridgeTelegramEditedToWhatsAppHandler,
-	).SetAllowEdited(true), DispatcherForwardHandlerGroup)
+	).SetAllowEdited(true).SetAllowBot(true), DispatcherForwardHandlerGroup)
 
 	commands = append(commands,
 		waTgBridgeCommand{
@@ -244,7 +244,10 @@ func BridgeTelegramToWhatsAppHandler(b *gotgbot.Bot, c *ext.Context) error {
 	var err error
 
 	if msgToReplyTo != nil && msgToReplyTo.ForumTopicCreated == nil {
-		stanzaID, participantID, waChatID, err = database.MsgIdGetWaFromTg(c.EffectiveChat.Id, msgToReplyTo.MessageId, msgToForward.MessageThreadId)
+		// The replied-to message may still be bridging, e.g. when a bot answers a command.
+		waitCtx, cancelWait := pairWaitContext(msgToReplyTo.Date)
+		stanzaID, participantID, waChatID, err = database.MsgIdWaitWaFromTg(waitCtx, c.EffectiveChat.Id, msgToReplyTo.MessageId, msgToForward.MessageThreadId)
+		cancelWait()
 		if err != nil {
 			return utils.TgReplyWithErrorByContext(b, c, "Failed to retreive a pair from database", err)
 		} else if stanzaID == "" {
@@ -334,8 +337,11 @@ func BridgeTelegramEditedToWhatsAppHandler(b *gotgbot.Bot, c *ext.Context) error
 		msgEdited = c.EffectiveMessage
 	)
 
-	// Find corresponding WhatsApp message id and chat
-	stanzaID, participantID, waChatID, err := database.MsgIdGetWaFromTg(c.EffectiveChat.Id, msgEdited.MessageId, msgEdited.MessageThreadId)
+	// Find corresponding WhatsApp message id and chat. The original may still be
+	// bridging, e.g. when a bot posts a placeholder and edits it right away.
+	waitCtx, cancelWait := pairWaitContext(msgEdited.Date)
+	stanzaID, participantID, waChatID, err := database.MsgIdWaitWaFromTg(waitCtx, c.EffectiveChat.Id, msgEdited.MessageId, msgEdited.MessageThreadId)
+	cancelWait()
 	if err != nil {
 		return utils.TgReplyWithErrorByContext(b, c, "Failed to retrieve mapping from database", err)
 	} else if stanzaID == "" {
