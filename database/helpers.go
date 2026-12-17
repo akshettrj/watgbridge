@@ -360,6 +360,16 @@ func ContactNameGet(waUserId string, waUserServer string) (string, string, strin
 	return contact.FirstName, contact.FullName, contact.PushName, contact.BusinessName, found, res.Error
 }
 
+func AvatarGet(id string) (Avatar, error) {
+	avatar := Avatar{ID: id}
+	res := state.State.Database.Where("id = ?", id).Find(&avatar)
+	return avatar, res.Error
+}
+
+func AvatarSave(avatar Avatar) error {
+	return state.State.Database.Save(&avatar).Error
+}
+
 func ContactGetAll() (map[string]ContactName, error) {
 
 	db := state.State.Database
