@@ -3,6 +3,7 @@ package whatsapp
 import (
 	"fmt"
 	"html"
+	"strings"
 	"time"
 
 	"watgbridge/database"
@@ -165,6 +166,19 @@ func resolveThreadId(info waTypes.MessageInfo, cfg *state.Config, tgBot *gotgbot
 	)
 }
 
+// buildSenderLine builds the line that names the sender of a bridged message.
+func buildSenderLine(info waTypes.MessageInfo) string {
+	sender := info.MessageSource.Sender
+	name := "You [other device]"
+	if !info.IsFromMe {
+		name = utils.WaGetContactName(sender)
+	}
+	if utils.TgAvatarsEnabled() {
+		name = strings.TrimSuffix(name, " ("+sender.User+")")
+	}
+	return fmt.Sprintf("%s <b>%s</b>\n", utils.TgAvatar(sender), html.EscapeString(name))
+}
+
 // buildBridgedHeader builds the sender/group/timestamp header that
 // precedes every bridged message.
 func buildBridgedHeader(info waTypes.MessageInfo, cfg *state.Config, isEdited bool) string {
@@ -173,19 +187,11 @@ func buildBridgedHeader(info waTypes.MessageInfo, cfg *state.Config, isEdited bo
 	if cfg.WhatsApp.SkipChatDetails {
 		if info.IsIncomingBroadcast() {
 			text += "👥: <b>(Broadcast)</b>\n"
-		} else if info.IsFromMe {
-			text += "🧑: <b>You [other device]</b>\n"
-		} else if info.IsGroup {
-			text += fmt.Sprintf("🧑: <b>%s</b>\n",
-				html.EscapeString(utils.WaGetContactName(info.MessageSource.Sender)))
+		} else if info.IsFromMe || info.IsGroup || utils.TgAvatarsEnabled() {
+			text += buildSenderLine(info)
 		}
 	} else {
-		if info.IsFromMe {
-			text += "🧑: <b>You [other device]</b>\n"
-		} else {
-			text += fmt.Sprintf("🧑: <b>%s</b>\n",
-				html.EscapeString(utils.WaGetContactName(info.MessageSource.Sender)))
-		}
+		text += buildSenderLine(info)
 		if info.IsIncomingBroadcast() {
 			text += "👥: <b>(Broadcast)</b>\n"
 		} else if info.IsGroup {
