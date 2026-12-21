@@ -47,11 +47,45 @@ func TgMakeReplyParameters(messageId, chatId int64) *gotgbot.ReplyParameters {
 }
 
 func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error {
-	_, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
+	var (
+		cfg         = state.State.Config
+		groupChatID = cfg.Telegram.TargetChatID
+	)
+
+	// The owner has the same access as sudo users (see TgSenderIsSudoUser), so both get the commands.
+	privilegedUserIDs := slices.Clone(cfg.Telegram.SudoUsersID)
+	if !slices.Contains(privilegedUserIDs, cfg.Telegram.OwnerID) {
+		privilegedUserIDs = append(privilegedUserIDs, cfg.Telegram.OwnerID)
+	}
+
+	// Set commands for the specific group chat
+	if _, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
 		LanguageCode: "en",
-		Scope:        gotgbot.BotCommandScopeDefault{},
-	})
-	return err
+		Scope:        gotgbot.BotCommandScopeChat{ChatId: groupChatID},
+	}); err != nil {
+		return err
+	}
+
+	// Set commands for privileged users (private chats)
+	for _, userID := range privilegedUserIDs {
+		if _, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
+			LanguageCode: "en",
+			Scope:        gotgbot.BotCommandScopeChat{ChatId: userID},
+		}); err != nil {
+			return err
+		}
+	}
+
+	// Nullify commands for all other private chats. Telegram resolves scopes by specificity
+	// (Chat before AllPrivateChats), so this does not override the per-user settings above.
+	if _, err := b.SetMyCommands(nil, &gotgbot.SetMyCommandsOpts{
+		LanguageCode: "en",
+		Scope:        gotgbot.BotCommandScopeAllPrivateChats{},
+	}); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func TgGetOrMakeThreadFromWa_String(waChatIdString string, tgChatId int64, threadName string) (int64, error) {
