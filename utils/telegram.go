@@ -58,6 +58,15 @@ func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error
 		privilegedUserIDs = append(privilegedUserIDs, cfg.Telegram.OwnerID)
 	}
 
+	// Remove the global English list that earlier versions registered; Telegram keeps it otherwise,
+	// so every other chat would still see the commands.
+	if _, err := b.DeleteMyCommands(&gotgbot.DeleteMyCommandsOpts{
+		LanguageCode: "en",
+		Scope:        gotgbot.BotCommandScopeDefault{},
+	}); err != nil {
+		return err
+	}
+
 	// Set commands for the specific group chat
 	if _, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
 		LanguageCode: "en",
