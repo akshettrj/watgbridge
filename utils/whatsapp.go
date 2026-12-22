@@ -6,12 +6,14 @@ import (
 	"html"
 	"log"
 	"strings"
+	"time"
 
 	"watgbridge/database"
 	"watgbridge/state"
 
 	"github.com/lithammer/fuzzysearch/fuzzy"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.uber.org/zap"
@@ -57,6 +59,10 @@ func CleanInviteLink(input string) string {
 }
 
 func WaParseJID(s string) (types.JID, bool) {
+	if s == "" {
+		return types.EmptyJID, false
+	}
+
 	if s[0] == '+' {
 		s = SubString(s, 1, len(s)-1)
 	}
@@ -211,6 +217,34 @@ func WaFuzzyFindContacts(query string) (map[string]string, int, error) {
 	}
 
 	return results, resultsCount, nil
+}
+
+// WaSyncContacts downloads the WhatsApp contact list into the whatsmeow store
+// and mirrors it into the bridge database, which is what WaGetContactName and
+// the topic renamer read. full forces a complete snapshot, so contacts renamed
+// since the last sync are updated instead of being skipped.
+func WaSyncContacts(full bool) (int, error) {
+	waClient := state.State.WhatsAppClient
+	if waClient == nil {
+		return 0, fmt.Errorf("whatsapp client is not initialised")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	err := waClient.FetchAppState(ctx, appstate.WAPatchCriticalUnblockLow, full, false)
+	if err != nil {
+		return 0, err
+	}
+
+	contacts, err := waClient.Store.Contacts.GetAllContacts(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err = database.ContactNameBulkAddOrUpdate(contacts); err != nil {
+		return 0, err
+	}
+	return len(contacts), nil
 }
 
 func WaGetGroupName(jid types.JID) string {
