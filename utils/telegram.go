@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -58,13 +59,17 @@ func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error
 		privilegedUserIDs = append(privilegedUserIDs, cfg.Telegram.OwnerID)
 	}
 
+	// One failing chat must not keep the others from getting their commands, e.g. a sudo user
+	// who never opened a private chat with the bot makes Telegram answer "chat not found".
+	var errs []error
+
 	// Remove the global English list that earlier versions registered; Telegram keeps it otherwise,
 	// so every other chat would still see the commands.
 	if _, err := b.DeleteMyCommands(&gotgbot.DeleteMyCommandsOpts{
 		LanguageCode: "en",
 		Scope:        gotgbot.BotCommandScopeDefault{},
 	}); err != nil {
-		return err
+		errs = append(errs, fmt.Errorf("delete default commands: %w", err))
 	}
 
 	// Set commands for the specific group chat
@@ -72,7 +77,7 @@ func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error
 		LanguageCode: "en",
 		Scope:        gotgbot.BotCommandScopeChat{ChatId: groupChatID},
 	}); err != nil {
-		return err
+		errs = append(errs, fmt.Errorf("set group commands for %d: %w", groupChatID, err))
 	}
 
 	// Set commands for privileged users (private chats)
@@ -81,7 +86,7 @@ func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error
 			LanguageCode: "en",
 			Scope:        gotgbot.BotCommandScopeChat{ChatId: userID},
 		}); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("set commands for %d: %w", userID, err))
 		}
 	}
 
@@ -91,10 +96,10 @@ func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error
 		LanguageCode: "en",
 		Scope:        gotgbot.BotCommandScopeAllPrivateChats{},
 	}); err != nil {
-		return err
+		errs = append(errs, fmt.Errorf("clear private chat commands: %w", err))
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func TgGetOrMakeThreadFromWa_String(waChatIdString string, tgChatId int64, threadName string) (int64, error) {
