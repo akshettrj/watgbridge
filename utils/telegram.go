@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -47,11 +48,58 @@ func TgMakeReplyParameters(messageId, chatId int64) *gotgbot.ReplyParameters {
 }
 
 func TgRegisterBotCommands(b *gotgbot.Bot, commands ...gotgbot.BotCommand) error {
-	_, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
+	var (
+		cfg         = state.State.Config
+		groupChatID = cfg.Telegram.TargetChatID
+	)
+
+	// The owner has the same access as sudo users (see TgSenderIsSudoUser), so both get the commands.
+	privilegedUserIDs := slices.Clone(cfg.Telegram.SudoUsersID)
+	if !slices.Contains(privilegedUserIDs, cfg.Telegram.OwnerID) {
+		privilegedUserIDs = append(privilegedUserIDs, cfg.Telegram.OwnerID)
+	}
+
+	// One failing chat must not keep the others from getting their commands, e.g. a sudo user
+	// who never opened a private chat with the bot makes Telegram answer "chat not found".
+	var errs []error
+
+	// Remove the global English list that earlier versions registered; Telegram keeps it otherwise,
+	// so every other chat would still see the commands.
+	if _, err := b.DeleteMyCommands(&gotgbot.DeleteMyCommandsOpts{
 		LanguageCode: "en",
 		Scope:        gotgbot.BotCommandScopeDefault{},
-	})
-	return err
+	}); err != nil {
+		errs = append(errs, fmt.Errorf("delete default commands: %w", err))
+	}
+
+	// Set commands for the specific group chat
+	if _, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
+		LanguageCode: "en",
+		Scope:        gotgbot.BotCommandScopeChat{ChatId: groupChatID},
+	}); err != nil {
+		errs = append(errs, fmt.Errorf("set group commands for %d: %w", groupChatID, err))
+	}
+
+	// Set commands for privileged users (private chats)
+	for _, userID := range privilegedUserIDs {
+		if _, err := b.SetMyCommands(commands, &gotgbot.SetMyCommandsOpts{
+			LanguageCode: "en",
+			Scope:        gotgbot.BotCommandScopeChat{ChatId: userID},
+		}); err != nil {
+			errs = append(errs, fmt.Errorf("set commands for %d: %w", userID, err))
+		}
+	}
+
+	// Nullify commands for all other private chats. Telegram resolves scopes by specificity
+	// (Chat before AllPrivateChats), so this does not override the per-user settings above.
+	if _, err := b.SetMyCommands(nil, &gotgbot.SetMyCommandsOpts{
+		LanguageCode: "en",
+		Scope:        gotgbot.BotCommandScopeAllPrivateChats{},
+	}); err != nil {
+		errs = append(errs, fmt.Errorf("clear private chat commands: %w", err))
+	}
+
+	return errors.Join(errs...)
 }
 
 func TgGetOrMakeThreadFromWa_String(waChatIdString string, tgChatId int64, threadName string) (int64, error) {
