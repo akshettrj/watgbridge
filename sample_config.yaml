@@ -33,6 +33,7 @@ telegram:
   spoiler_as_viewonce: true               # If set to true, then all the spoiler files will be sent as view-once messages
 
   reactions: true                         # If set to true, will send you new text messages whenever a user reacts to your message or revokes their reaction.
+  send_link_previews: true                # If set to true, the bridge fetches links you send from Telegram to add a WhatsApp link preview
   tag_all_enabled: false                  # If set to true, Telegram messages containing @all, @everyone, or @everybody will tag everyone in the WhatsApp group
   auto_react_when_all_read: true          # If set to true, the bot reacts to bridged messages once everyone in the chat has read them
   auto_react_remove_after_seconds: 0      # If greater than 0, the auto reaction is removed after this many seconds
@@ -85,9 +86,11 @@ whatsapp:
   skip_pinned_messages: false             # If set to true, pinning/unpinning messages will not be synced to Telegram
   status_message_duration_seconds: 86400  # Duration in seconds for WhatsApp profile status. Default is 86400 (24h).
   skip_offline_backlog: false             # If set to true, events queued while the bridge was offline will not be bridged (useful for local development/testing)
-  audio_sticker_mode: "none"              # How to handle audio stickers: "sticker" (send as normal sticker without audio), "video" (convert to MP4), "none" (skip)
+  audio_sticker_mode: "none"              # How to handle audio stickers: "sticker" (send as normal sticker without audio), "video" (convert to MP4), "original" (send sticker and sound as separate, unmodified files), "none" (skip)
   album_grouping: true                    # Group multiple photos/videos sent together as a single album in Telegram
   album_timeout_seconds: 2                # Wait time (in seconds) to collect media before sending album
+  notify_missing_messages: true           # Send a note to Telegram when a message is still undecryptable after 5 minutes
+  ask_phone_for_missing: false            # Ask your phone for undecryptable messages and expired media. Needs WhatsApp to be reachable on the phone
   #login_database:               # Uncomment only if you want to use something other than sqlite
   #  type: sqlite3
   #  url: file:wawebstore.db?foreign_keys=on

@@ -1,8 +1,12 @@
 package whatsapp
 
 import (
+	"bytes"
 	"fmt"
 	"html"
+	"image"
+	"image/png"
+	"strings"
 	"time"
 
 	"watgbridge/database"
@@ -10,6 +14,7 @@ import (
 	"watgbridge/utils"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
+	"github.com/watgbridge/webp"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	waTypes "go.mau.fi/whatsmeow/types"
@@ -72,6 +77,66 @@ func addCaption(bridgedText *string, caption string) {
 	}
 }
 
+// stickerDescription returns the text WhatsApp provides for screen readers and
+// the emojis a sticker stands for, as far as the sender's client included them.
+func stickerDescription(msg *waE2E.StickerMessage) string {
+	return strings.TrimSpace(strings.TrimSpace(msg.GetAccessibilityLabel()) + " " + strings.TrimSpace(msg.GetEmojis()))
+}
+
+// audioExtension returns the file extension for a WhatsApp audio type.
+func audioExtension(mimeType string) string {
+	base, _, _ := strings.Cut(strings.ToLower(mimeType), ";")
+	switch strings.TrimSpace(base) {
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/mp4":
+		return ".m4a"
+	case "audio/aac":
+		return ".aac"
+	default:
+		return ".ogg"
+	}
+}
+
+// stickerFile returns the name and content to use when sending a sticker as a
+// file. Static stickers become PNGs, which every client treats as a plain file;
+// anything that cannot be converted, like animations, is passed on unchanged.
+func stickerFile(mimeType string, data []byte) (string, []byte) {
+	if rgba, err := webp.DecodeRGBA(data); err == nil {
+		// The decoder does not premultiply alpha, so this really is NRGBA
+		img := &image.NRGBA{Pix: rgba.Pix, Stride: rgba.Stride, Rect: rgba.Rect}
+		var out bytes.Buffer
+		if png.Encode(&out, img) == nil {
+			return "sticker.png", out.Bytes()
+		}
+	}
+	ext := "webp"
+	if _, subtype, ok := strings.Cut(mimeType, "/"); ok && subtype != "" {
+		ext = subtype
+	}
+	return "sticker." + ext, data
+}
+
+// getPollCreationMessage returns the poll in msg. WhatsApp uses a different
+// field depending on the features of the poll; V4 wraps a whole message.
+func getPollCreationMessage(msg *waE2E.Message) *waE2E.PollCreationMessage {
+	for _, poll := range []*waE2E.PollCreationMessage{
+		msg.GetPollCreationMessage(),
+		msg.GetPollCreationMessageV2(),
+		msg.GetPollCreationMessageV3(),
+		msg.GetPollCreationMessageV5(),
+		msg.GetPollCreationMessageV6(),
+	} {
+		if poll != nil {
+			return poll
+		}
+	}
+	if inner := msg.GetPollCreationMessageV4().GetMessage(); inner != nil {
+		return getPollCreationMessage(inner)
+	}
+	return nil
+}
+
 // getContextInfo extracts the ContextInfo from any WhatsApp message type.
 // Protobuf nil-safe getters make chained calls safe even when the
 // sub-message is nil.
@@ -109,13 +174,7 @@ func getContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 	if ci := msg.GetLiveLocationMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetPollCreationMessage().GetContextInfo(); ci != nil {
-		return ci
-	}
-	if ci := msg.GetPollCreationMessageV2().GetContextInfo(); ci != nil {
-		return ci
-	}
-	if ci := msg.GetPollCreationMessageV3().GetContextInfo(); ci != nil {
+	if ci := getPollCreationMessage(msg).GetContextInfo(); ci != nil {
 		return ci
 	}
 	if ci := msg.GetButtonsMessage().GetContextInfo(); ci != nil {

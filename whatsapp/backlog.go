@@ -52,6 +52,11 @@ func shouldSkipOfflineBacklog(cfg *state.Config, evt interface{}) bool {
 		return false
 	}
 
+	// Messages requested from the phone keep their old timestamp
+	if msg, isMsg := evt.(*events.Message); isMsg && msg.UnavailableRequestID != "" {
+		return false
+	}
+
 	ts, ok := eventTimestamp(evt)
 	if !ok || ts.IsZero() {
 		return false

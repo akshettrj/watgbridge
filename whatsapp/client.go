@@ -286,6 +286,7 @@ func NewWhatsAppClient() error {
 	}
 
 	client := whatsmeow.NewClient(deviceStore, waClientLogger)
+	client.AutomaticMessageRerequestFromPhone = cfg.WhatsApp.AskPhoneForMissing
 	state.State.WhatsAppClient = client
 
 	if client.Store.ID == nil {
