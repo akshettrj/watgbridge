@@ -47,6 +47,9 @@ type AlbumBuffer struct {
 var albumBuffers = make(map[string]*AlbumBuffer)
 var bufMu sync.Mutex
 
+// maxAlbumItems is the most items Telegram accepts in one album.
+const maxAlbumItems = 10
+
 // ============================================================
 // Top-level event dispatcher
 // ============================================================
@@ -2273,6 +2276,10 @@ func flushAlbum(chat string) {
 	bc := buf.Bc
 	buf.Mu.Unlock()
 
+	for len(items) > maxAlbumItems {
+		bc.sendAlbumToTelegram(items[:maxAlbumItems])
+		items = items[maxAlbumItems:]
+	}
 	bc.sendAlbumToTelegram(items)
 }
 
