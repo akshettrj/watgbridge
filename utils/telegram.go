@@ -21,7 +21,6 @@ import (
 	goVCard "github.com/emersion/go-vcard"
 	"github.com/forPelevin/gomoji"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.uber.org/zap"
@@ -1104,17 +1103,9 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 	} else if msgToForward.Text != "" {
 
 		if emojis := gomoji.CollectAll(msgToForward.Text); isReply && len(emojis) == 1 && gomoji.RemoveEmojis(msgToForward.Text) == "" {
-			_, err := waClient.SendMessage(context.Background(), waChatJID, &waE2E.Message{
-				ReactionMessage: &waE2E.ReactionMessage{
-					Text:              proto.String(msgToForward.Text),
-					SenderTimestampMS: proto.Int64(time.Now().UnixMilli()),
-					Key: &waCommon.MessageKey{
-						RemoteJID: proto.String(waChatJID.String()),
-						FromMe:    proto.Bool(msgToReplyTo != nil && msgToReplyTo.From.Id != b.Id),
-						ID:        proto.String(stanzaId),
-					},
-				},
-			})
+			participantJID, _ := waTypes.ParseJID(participant)
+			_, err := waClient.SendMessage(context.Background(), waChatJID,
+				waClient.BuildReaction(waChatJID, participantJID, stanzaId, msgToForward.Text))
 			if err != nil {
 				return TgReplyWithErrorByContext(b, c, "Failed to send reaction to WhatsApp", err)
 			}
