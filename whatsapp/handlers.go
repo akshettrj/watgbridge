@@ -774,6 +774,10 @@ func MessageFromOthersEventHandler(text string, v *events.Message, isEdited bool
 		bc.handleLiveLocationMessage(v)
 	case getPollCreationMessage(v.Message) != nil:
 		bc.handlePollMessage(v)
+	case v.Message.GetPollUpdateMessage() != nil:
+		bc.handlePollVote(v)
+	case isPollAddOption(v.Message):
+		bc.handlePollAddOption(v)
 	case v.Message.GetEventMessage() != nil:
 		bc.handleEventMessage(v)
 	default:
@@ -1372,6 +1376,7 @@ func (bc *bridgeContext) handleLiveLocationMessage(v *events.Message) {
 
 func (bc *bridgeContext) handlePollMessage(v *events.Message) {
 	pollMsg := getPollCreationMessage(v.Message)
+	bc.rememberPoll(pollMsg)
 
 	// Zero means that any number of options may be chosen
 	selectable := "any number of"

@@ -33,6 +33,7 @@ telegram:
   spoiler_as_viewonce: true               # If set to true, then all the spoiler files will be sent as view-once messages
 
   reactions: true                         # If set to true, will send you new text messages whenever a user reacts to your message or revokes their reaction.
+  poll_votes: true                        # If set to true, will reply to a poll whenever someone votes, changes or withdraws their vote, or adds an option
   send_link_previews: true                # If set to true, the bridge fetches links you send from Telegram to add a WhatsApp link preview
   send_link_previews_for_bots: false      # If set to true, links in messages sent by other Telegram bots get a preview as well
   tag_all_enabled: false                  # If set to true, Telegram messages containing @all, @everyone, or @everybody will tag everyone in the WhatsApp group

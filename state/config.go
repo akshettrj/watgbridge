@@ -40,6 +40,7 @@ type Config struct {
 		SkipStartupMessage  bool    `yaml:"skip_startup_message"`
 		SpoilerViewOnce     bool    `yaml:"spoiler_as_viewonce"`
 		Reactions           bool    `yaml:"reactions"`
+		PollVotes           bool    `yaml:"poll_votes"`
 		TagAllEnabled       bool    `yaml:"tag_all_enabled"`
 		AutoReactWhenAllRead bool   `yaml:"auto_react_when_all_read"`
 		AutoReactRemoveAfter int64  `yaml:"auto_react_remove_after_seconds"`
@@ -186,4 +187,5 @@ func (cfg *Config) SetDefaults() {
 	cfg.WhatsApp.AlbumTimeoutSeconds = 2
 	cfg.WhatsApp.NotifyMissingMessages = true
 	cfg.Telegram.SendLinkPreviews = true
+	cfg.Telegram.PollVotes = true
 }
