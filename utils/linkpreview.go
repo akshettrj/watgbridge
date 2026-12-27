@@ -84,6 +84,15 @@ func isPublicAddr(addr netip.Addr) bool {
 	return addr.IsGlobalUnicast() && !addr.IsPrivate()
 }
 
+// wantsLinkPreview reports whether links in the message should get a preview.
+// Messages a user sent through an inline bot count as sent by the user.
+func wantsLinkPreview(cfg *state.Config, msg *gotgbot.Message) bool {
+	if !cfg.Telegram.SendLinkPreviews {
+		return false
+	}
+	return msg.From == nil || !msg.From.IsBot || cfg.Telegram.LinkPreviewsForBots
+}
+
 // findPreviewLink returns the first link in the message as written there, and
 // the URL to fetch for it. The former must occur in text.
 func findPreviewLink(msg *gotgbot.Message, text string) (matched, target string) {

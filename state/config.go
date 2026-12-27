@@ -44,6 +44,7 @@ type Config struct {
 		AutoReactWhenAllRead bool   `yaml:"auto_react_when_all_read"`
 		AutoReactRemoveAfter int64  `yaml:"auto_react_remove_after_seconds"`
 		SendLinkPreviews     bool   `yaml:"send_link_previews"`
+		LinkPreviewsForBots  bool   `yaml:"send_link_previews_for_bots"`
 	} `yaml:"telegram"`
 
 	WhatsApp struct {

@@ -34,6 +34,7 @@ telegram:
 
   reactions: true                         # If set to true, will send you new text messages whenever a user reacts to your message or revokes their reaction.
   send_link_previews: true                # If set to true, the bridge fetches links you send from Telegram to add a WhatsApp link preview
+  send_link_previews_for_bots: false      # If set to true, links in messages sent by other Telegram bots get a preview as well
   tag_all_enabled: false                  # If set to true, Telegram messages containing @all, @everyone, or @everybody will tag everyone in the WhatsApp group
   auto_react_when_all_read: true          # If set to true, the bot reacts to bridged messages once everyone in the chat has read them
   auto_react_remove_after_seconds: 0      # If greater than 0, the auto reaction is removed after this many seconds

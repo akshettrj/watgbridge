@@ -94,3 +94,23 @@ func TestAddLinkPreview(t *testing.T) {
 		t.Fatal(m, target)
 	}
 }
+
+func TestWantsLinkPreview(t *testing.T) {
+	user := &gotgbot.Message{From: &gotgbot.User{}}
+	bot := &gotgbot.Message{From: &gotgbot.User{IsBot: true}}
+	inline := &gotgbot.Message{From: &gotgbot.User{}, ViaBot: &gotgbot.User{IsBot: true}}
+
+	cfg := &state.Config{}
+	cfg.SetDefaults()
+	if !wantsLinkPreview(cfg, user) || !wantsLinkPreview(cfg, inline) || wantsLinkPreview(cfg, bot) {
+		t.Fatal("wrong defaults")
+	}
+	cfg.Telegram.LinkPreviewsForBots = true
+	if !wantsLinkPreview(cfg, bot) {
+		t.Fatal("bot option ignored")
+	}
+	cfg.Telegram.SendLinkPreviews = false
+	if wantsLinkPreview(cfg, user) || wantsLinkPreview(cfg, bot) {
+		t.Fatal("previews not disabled")
+	}
+}

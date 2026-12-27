@@ -1146,7 +1146,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.Conversation = proto.String(formattedText)
 		}
 
-		if cfg.Telegram.SendLinkPreviews {
+		if wantsLinkPreview(cfg, msgToForward) {
 			extMsg := msgToSend.ExtendedTextMessage
 			if extMsg == nil {
 				extMsg = &waE2E.ExtendedTextMessage{Text: proto.String(formattedText)}
