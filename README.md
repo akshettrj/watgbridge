@@ -36,6 +36,9 @@ This project is in no way affiliated with WhatsApp or Telegram. Using this tool 
 * **Reactions and Receipts:** 
   * Reply to bridged messages with a single emoji on Telegram to react on WhatsApp.
   * Automatic read receipt tracking with a `/info` command to check delivery status.
+* **Sender Profile Pictures:** Set `sender_avatars: true` under `telegram` in `config.yaml` to show each sender's WhatsApp profile picture next to their name as a custom emoji. It is off by default.
+  * The account set as `owner_id` must have created the bot and have Telegram Premium. Without Premium, messages keep the default format.
+  * The pictures are uploaded to an emoji pack owned by the bot. Telegram has no private packs, so anyone you forward such a message to can open the pack and see every picture in it.
 * **Group Management:** List group members with their phone numbers using `/findgroupmembers` and configure `@all` / `@everyone` tags for specific groups.
 * **Automated Backups:** Configure automatic database backups using cron schedule expressions.
 

@@ -37,6 +37,9 @@ telegram:
   auto_react_when_all_read: true          # If set to true, the bot reacts to bridged messages once everyone in the chat has read them
   auto_react_remove_after_seconds: 0      # If greater than 0, the auto reaction is removed after this many seconds
                                           # When this is enabled, emoji confirmations fall back to text to avoid reaction conflicts
+  sender_avatars: false                   # If set to true, the sender's WhatsApp profile picture is shown next to their name as a custom emoji
+                                          # Has no effect unless the owner has Telegram Premium
+                                          # The pictures are uploaded to an emoji pack that can be opened from any message showing one
 
 backup:
   mode: none                             # none = disabled | private = sends to owner_id | thread = creates/reuses a single topic in target_chat_id, sends backup there, and keeps it locked

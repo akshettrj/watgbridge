@@ -1589,7 +1589,8 @@ func CallOfferEventHandler(v *events.CallOffer) {
 	}
 
 	bridgeText := fmt.Sprintf(
-		"#calls\n\n🧑: <b>%s</b>\n🕛: <b>%s</b>\n\n<i>You received a new call</i>",
+		"#calls\n\n%s <b>%s</b>\n🕛: <b>%s</b>\n\n<i>You received a new call</i>",
+		utils.TgAvatar(v.CallCreator),
 		html.EscapeString(callerName),
 		html.EscapeString(v.Timestamp.In(state.State.LocalLocation).Format(cfg.TimeFormat)),
 	)
