@@ -33,6 +33,7 @@ This project is in no way affiliated with WhatsApp or Telegram. Using this tool 
   * Animated sticker conversion (WEBM and WebP formats supported).
   * Auto-transcoding of Telegram audio files into WhatsApp-compatible formats.
   * Optional configuration to bridge WhatsApp stickers and images as uncompressed documents.
+  * WhatsApp Business catalog products and orders (WhatsApp to Telegram).
 * **Reactions and Receipts:** 
   * Reply to bridged messages with a single emoji on Telegram to react on WhatsApp.
   * Automatic read receipt tracking with a `/info` command to check delivery status.
