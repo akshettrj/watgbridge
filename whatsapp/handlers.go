@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
 	"watgbridge/database"
@@ -28,31 +27,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Album buffering for grouping multiple media items
-type MediaItem struct {
-	Type    string
-	Data    []byte
-	Caption string
-	Spoiler bool
-}
-
-type AlbumBuffer struct {
-	Items    []MediaItem
-	Expected int
-	Timer    *time.Timer
-	Bc       *bridgeContext
-	Mu       sync.Mutex
-}
-
-var albumBuffers = make(map[string]*AlbumBuffer)
-var bufMu sync.Mutex
-
 // ============================================================
 // Top-level event dispatcher
 // ============================================================
 
 func WhatsAppEventHandler(evt interface{}) {
 	cfg := state.State.Config
+
+	if msg, ok := evt.(*events.Message); ok {
+		resolveMissingMessage(msg)
+	}
 
 	if shouldSkipOfflineBacklog(cfg, evt) {
 		return
@@ -89,6 +73,9 @@ func WhatsAppEventHandler(evt interface{}) {
 
 	case *events.UndecryptableMessage:
 		UndecryptableMessageEventHandler(v)
+
+	case *events.MediaRetry:
+		MediaRetryEventHandler(v)
 
 	case *events.Message:
 		handleMessageEvent(cfg, v)
@@ -785,10 +772,12 @@ func MessageFromOthersEventHandler(text string, v *events.Message, isEdited bool
 		bc.handleLocationMessage(v)
 	case v.Message.GetLiveLocationMessage() != nil:
 		bc.handleLiveLocationMessage(v)
-	case v.Message.GetPollCreationMessage() != nil ||
-		v.Message.GetPollCreationMessageV2() != nil ||
-		v.Message.GetPollCreationMessageV3() != nil:
+	case getPollCreationMessage(v.Message) != nil:
 		bc.handlePollMessage(v)
+	case v.Message.GetPollUpdateMessage() != nil:
+		bc.handlePollVote(v)
+	case isPollAddOption(v.Message):
+		bc.handlePollAddOption(v)
 	case v.Message.GetEventMessage() != nil:
 		bc.handleEventMessage(v)
 	default:
@@ -815,14 +804,16 @@ func (bc *bridgeContext) handleImageMessage(v *events.Message) {
 		return
 	}
 
-	imageBytes, err := bc.waClient.Download(context.Background(), imageMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the photo due to some errors</i>")
+	imageBytes, ok := bc.download(v, imageMsg, "photo", func() { bc.handleImageMessage(v) })
+	if !ok {
 		return
 	}
 
-	// Try to add to album buffer if one exists for this chat
-	if bc.addMediaToAlbum(v, "photo", imageBytes, imageMsg.GetCaption(), imageMsg.GetViewOnce()) {
+	albumType := albumPhoto
+	if bc.cfg.Telegram.SendImagesAsFile {
+		albumType = albumDocument
+	}
+	if bc.addMediaToAlbum(albumType, imageBytes, imageMsg.GetCaption(), imageMsg.GetViewOnce()) {
 		return
 	}
 
@@ -868,9 +859,8 @@ func (bc *bridgeContext) handleGifMessage(v *events.Message) {
 		return
 	}
 
-	gifBytes, err := bc.waClient.Download(context.Background(), gifMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the GIF due to some errors</i>")
+	gifBytes, ok := bc.download(v, gifMsg, "GIF", func() { bc.handleGifMessage(v) })
+	if !ok {
 		return
 	}
 
@@ -909,14 +899,13 @@ func (bc *bridgeContext) handleVideoMessage(v *events.Message) {
 		return
 	}
 
-	videoBytes, err := bc.waClient.Download(context.Background(), videoMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the video due to some errors</i>")
+	videoBytes, ok := bc.download(v, videoMsg, "video", func() { bc.handleVideoMessage(v) })
+	if !ok {
 		return
 	}
 
 	// Try to add to album buffer if one exists for this chat and not PTV
-	if !isPTV && bc.addMediaToAlbum(v, "video", videoBytes, videoMsg.GetCaption(), videoMsg.GetViewOnce()) {
+	if !isPTV && bc.addMediaToAlbum(albumVideo, videoBytes, videoMsg.GetCaption(), videoMsg.GetViewOnce()) {
 		return
 	}
 
@@ -963,9 +952,8 @@ func (bc *bridgeContext) handleVoiceNoteMessage(v *events.Message) {
 		return
 	}
 
-	audioBytes, err := bc.waClient.Download(context.Background(), audioMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the audio due to some errors</i>")
+	audioBytes, ok := bc.download(v, audioMsg, "voice note", func() { bc.handleVoiceNoteMessage(v) })
+	if !ok {
 		return
 	}
 
@@ -995,9 +983,8 @@ func (bc *bridgeContext) handleAudioMessage(v *events.Message) {
 		return
 	}
 
-	audioBytes, err := bc.waClient.Download(context.Background(), audioMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the audio due to some errors</i>")
+	audioBytes, ok := bc.download(v, audioMsg, "audio", func() { bc.handleAudioMessage(v) })
+	if !ok {
 		return
 	}
 
@@ -1027,9 +1014,8 @@ func (bc *bridgeContext) handleDocumentMessage(v *events.Message) {
 		return
 	}
 
-	documentBytes, err := bc.waClient.Download(context.Background(), documentMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the document due to some errors</i>")
+	documentBytes, ok := bc.download(v, documentMsg, "document", func() { bc.handleDocumentMessage(v) })
+	if !ok {
 		return
 	}
 
@@ -1062,32 +1048,50 @@ func (bc *bridgeContext) handleStickerMessage(v *events.Message) {
 		return
 	}
 
+	bc.bridgeSticker(v)
+}
+
+// bridgeSticker sends the picture of a sticker, without any sound it may have.
+func (bc *bridgeContext) bridgeSticker(v *events.Message) {
+	stickerMsg := v.Message.GetStickerMessage()
+
 	if !bc.cfg.Telegram.SelfHostedAPI && stickerMsg.GetFileLength() > utils.UploadSizeLimit {
 		bc.sendFallbackText("\n<i>Couldn't send the sticker as it exceeds Telegram size restrictions.</i>")
 		return
 	}
 
-	stickerBytes, err := bc.waClient.Download(context.Background(), stickerMsg)
-	if err != nil {
-		bc.sendFallbackText("\n<i>Couldn't download the sticker due to some errors</i>")
+	stickerBytes, ok := bc.download(v, stickerMsg, "sticker", func() { bc.bridgeSticker(v) })
+	if !ok {
 		return
+	}
+
+	// Stickers cannot have a caption, so there the description goes on the button
+	caption, replyMarkup := bc.bridgedText, bc.replyMarkup
+	if description := stickerDescription(stickerMsg); description != "" {
+		addCaption(&caption, description)
+		if rows := bc.replyMarkup.InlineKeyboard; len(rows) > 0 && len(rows[0]) > 0 {
+			replyMarkup = utils.TgBuildUrlButton(rows[0][0].Text+": "+utils.SubString(description, 0, 100), rows[0][0].Url)
+		}
 	}
 
 	// Send as file if configured
 	if bc.cfg.Telegram.SendStickersAsFile {
-		stickerExt := "webp"
-		if mimeType := stickerMsg.GetMimetype(); mimeType != "" {
-			if _, ext, ok := strings.Cut(mimeType, "/"); ok && ext != "" {
-				stickerExt = ext
-			}
-		}
-		sentMsg, _ := bc.tgBot.SendDocument(bc.cfg.Telegram.TargetChatID,
-			&gotgbot.FileReader{Name: "sticker." + stickerExt, Data: bytes.NewReader(stickerBytes)},
+		fileName, fileBytes := stickerFile(stickerMsg.GetMimetype(), stickerBytes)
+		sentMsg, err := bc.tgBot.SendDocument(bc.cfg.Telegram.TargetChatID,
+			&gotgbot.FileReader{Name: fileName, Data: bytes.NewReader(fileBytes)},
 			&gotgbot.SendDocumentOpts{
+				Caption:         caption,
 				ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
 				MessageThreadId: bc.threadId,
 				ReplyMarkup:     bc.replyMarkup,
+				// Otherwise Telegram turns WEBP documents back into stickers
+				DisableContentTypeDetection: true,
 			})
+		if err != nil {
+			bc.logger.Error("failed to send sticker as file", zap.String("event_id", bc.msgId), zap.Error(err))
+			bc.sendFallbackText("\n<i>Couldn't send the sticker to Telegram</i>")
+			return
+		}
 		bc.savePair(sentMsg)
 		return
 	}
@@ -1101,7 +1105,7 @@ func (bc *bridgeContext) handleStickerMessage(v *events.Message) {
 				&gotgbot.SendStickerOpts{
 					ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
 					MessageThreadId: bc.threadId,
-					ReplyMarkup:     bc.replyMarkup,
+					ReplyMarkup:     replyMarkup,
 				})
 			bc.savePair(sentMsg)
 			return
@@ -1112,7 +1116,7 @@ func (bc *bridgeContext) handleStickerMessage(v *events.Message) {
 			sentMsg, _ := bc.tgBot.SendAnimation(bc.cfg.Telegram.TargetChatID,
 				&gotgbot.FileReader{Name: "animation.gif", Data: bytes.NewReader(gifBytes)},
 				&gotgbot.SendAnimationOpts{
-					Caption:         bc.bridgedText,
+					Caption:         caption,
 					ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
 					MessageThreadId: bc.threadId,
 					ReplyMarkup:     bc.replyMarkup,
@@ -1128,7 +1132,7 @@ func (bc *bridgeContext) handleStickerMessage(v *events.Message) {
 		&gotgbot.SendStickerOpts{
 			ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
 			MessageThreadId: bc.threadId,
-			ReplyMarkup:     bc.replyMarkup,
+			ReplyMarkup:     replyMarkup,
 		})
 	bc.savePair(sentMsg)
 }
@@ -1145,6 +1149,11 @@ func (bc *bridgeContext) handleAudioSticker(stickerMsg *waE2E.StickerMessage, v 
 	}
 
 	switch mode {
+	case "original":
+		// WhatsApp delivers picture and sound as separate files, so pass on both
+		bc.bridgeSticker(v)
+		bc.bridgeStickerSound(v, audioMsg)
+
 	case "sticker":
 		// Extract sticker bytes and send as normal sticker (audio is ignored)
 		stickerBytes, err := bc.waClient.Download(context.Background(), stickerMsg)
@@ -1199,6 +1208,28 @@ func (bc *bridgeContext) handleAudioSticker(stickerMsg *waE2E.StickerMessage, v 
 	default:
 		bc.sendFallbackText("\n<i>Audio sticker received but not processed (audio_sticker_mode: none)</i>")
 	}
+}
+
+// bridgeStickerSound sends the unmodified sound of an audio sticker.
+func (bc *bridgeContext) bridgeStickerSound(v *events.Message, audioMsg *waE2E.AudioMessage) {
+	audioBytes, ok := bc.download(v, audioMsg, "sticker sound", func() { bc.bridgeStickerSound(v, audioMsg) })
+	if !ok {
+		return
+	}
+	sentMsg, err := bc.tgBot.SendAudio(bc.cfg.Telegram.TargetChatID,
+		&gotgbot.FileReader{Name: "sticker" + audioExtension(audioMsg.GetMimetype()), Data: bytes.NewReader(audioBytes)},
+		&gotgbot.SendAudioOpts{
+			Caption:         bc.bridgedText + "<i>Sticker sound</i>",
+			Duration:        int64(audioMsg.GetSeconds()),
+			ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
+			MessageThreadId: bc.threadId,
+		})
+	if err != nil {
+		bc.logger.Error("failed to send sticker sound", zap.String("event_id", bc.msgId), zap.Error(err))
+		bc.sendFallbackText("\n<i>Couldn't send the sticker sound to Telegram</i>")
+		return
+	}
+	bc.savePair(sentMsg)
 }
 
 func (bc *bridgeContext) convertAudioStickerToVideo(stickerBytes, audioBytes []byte, msgID string) ([]byte, error) {
@@ -1344,18 +1375,18 @@ func (bc *bridgeContext) handleLiveLocationMessage(v *events.Message) {
 }
 
 func (bc *bridgeContext) handlePollMessage(v *events.Message) {
-	var pollMsg *waE2E.PollCreationMessage
-	if i := v.Message.GetPollCreationMessage(); i != nil {
-		pollMsg = i
-	} else if i := v.Message.GetPollCreationMessageV2(); i != nil {
-		pollMsg = i
-	} else if i := v.Message.GetPollCreationMessageV3(); i != nil {
-		pollMsg = i
+	pollMsg := getPollCreationMessage(v.Message)
+	bc.rememberPoll(pollMsg)
+
+	// Zero means that any number of options may be chosen
+	selectable := "any number of"
+	if count := pollMsg.GetSelectableOptionsCount(); count > 0 {
+		selectable = fmt.Sprint(count)
 	}
 
 	bc.bridgedText += "\n<i>It was the following poll:</i>\n\n"
-	bc.bridgedText += fmt.Sprintf("<b>%s</b>: (%v options selectable)\n\n",
-		html.EscapeString(pollMsg.GetName()), pollMsg.GetSelectableOptionsCount())
+	bc.bridgedText += fmt.Sprintf("<b>%s</b>: (%s options selectable)\n\n",
+		html.EscapeString(pollMsg.GetName()), selectable)
 
 	for optionNum, option := range pollMsg.GetOptions() {
 		if len(bc.bridgedText) > 4000 {
@@ -1365,11 +1396,14 @@ func (bc *bridgeContext) handlePollMessage(v *events.Message) {
 		bc.bridgedText += fmt.Sprintf("%v. %s\n", optionNum+1, html.EscapeString(option.GetOptionName()))
 	}
 
-	sentMsg, _ := bc.tgBot.SendMessage(bc.cfg.Telegram.TargetChatID, bc.bridgedText,
+	sentMsg, err := bc.tgBot.SendMessage(bc.cfg.Telegram.TargetChatID, bc.bridgedText,
 		&gotgbot.SendMessageOpts{
 			ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
 			MessageThreadId: bc.threadId,
 		})
+	if err != nil {
+		bc.logger.Error("failed to send poll to telegram", zap.String("event_id", bc.msgId), zap.Error(err))
+	}
 	bc.savePair(sentMsg)
 }
 
@@ -1495,9 +1529,9 @@ func (bc *bridgeContext) handleReaction(v *events.Message, reactionMsg *waE2E.Re
 	}
 
 	var reactionText string
-	if *reactionMsg.Text != "" {
+	if reactionMsg.GetText() != "" {
 		reactionText = fmt.Sprintf("<code>Reacted to this message with %s</code>",
-			html.EscapeString(*reactionMsg.Text))
+			html.EscapeString(reactionMsg.GetText()))
 	} else {
 		reactionText = "<code>Revoked their reaction to this message</code>"
 	}
@@ -1534,14 +1568,16 @@ func UndecryptableMessageEventHandler(v *events.UndecryptableMessage) {
 	)
 	defer logger.Sync()
 
-	if v.UnavailableType != events.UnavailableTypeViewOnce {
-		return
-	}
 	if slices.Contains(cfg.WhatsApp.IgnoreChats, v.Info.Chat.User) {
 		logger.Debug("returning because message from an ignored chat",
 			zap.String("event_id", v.Info.ID),
 			zap.String("chat_jid", v.Info.Chat.String()),
 		)
+		return
+	}
+
+	if v.UnavailableType != events.UnavailableTypeViewOnce {
+		trackMissingMessage(v)
 		return
 	}
 
@@ -2197,132 +2233,4 @@ func LogoutHandler(v *events.LoggedOut) {
 	updateText := "You have been logged out from WhatsApp:\n\n"
 	updateText += fmt.Sprintf("<b>Reason:</b> %s", html.EscapeString(v.Reason.String()))
 	utils.TgSendTextById(tgBot, cfg.Telegram.OwnerID, 0, updateText)
-}
-
-// ============================================================
-// Album handling
-// ============================================================
-
-func (bc *bridgeContext) handleAlbumMessage(v *events.Message) {
-	if !bc.cfg.WhatsApp.AlbumGrouping {
-		return
-	}
-
-	chat := v.Info.Chat.String()
-	album := v.Message.GetAlbumMessage()
-
-	bufMu.Lock()
-	defer bufMu.Unlock()
-
-	if buf, ok := albumBuffers[chat]; ok && buf.Timer != nil {
-		buf.Timer.Stop()
-	}
-
-	expected := int(album.GetExpectedImageCount() + album.GetExpectedVideoCount())
-	buf := &AlbumBuffer{Items: make([]MediaItem, 0, expected), Expected: expected, Bc: bc}
-	timeout := time.Duration(bc.cfg.WhatsApp.AlbumTimeoutSeconds) * time.Second
-	buf.Timer = time.AfterFunc(timeout, func() { flushAlbum(chat) })
-	albumBuffers[chat] = buf
-}
-
-func (bc *bridgeContext) addMediaToAlbum(v *events.Message, typ string, data []byte, caption string, spoiler bool) bool {
-	if !bc.cfg.WhatsApp.AlbumGrouping {
-		return false
-	}
-
-	chat := v.Info.Chat.String()
-
-	bufMu.Lock()
-	buf, ok := albumBuffers[chat]
-	
-	if !ok {
-		// Create implicit buffer if none exists (for cases where AlbumMessage didn't arrive)
-		buf = &AlbumBuffer{Items: make([]MediaItem, 0, 10), Expected: 0, Bc: bc}
-		timeout := time.Duration(bc.cfg.WhatsApp.AlbumTimeoutSeconds) * time.Second
-		buf.Timer = time.AfterFunc(timeout, func() { flushAlbum(chat) })
-		albumBuffers[chat] = buf
-	}
-	bufMu.Unlock()
-
-	buf.Mu.Lock()
-	defer buf.Mu.Unlock()
-
-	buf.Items = append(buf.Items, MediaItem{typ, data, caption, spoiler})
-
-	if len(buf.Items) >= buf.Expected && buf.Expected > 0 {
-		if buf.Timer != nil {
-			buf.Timer.Stop()
-		}
-		go flushAlbum(chat)
-	}
-	return true
-}
-
-func flushAlbum(chat string) {
-	bufMu.Lock()
-	buf, ok := albumBuffers[chat]
-	delete(albumBuffers, chat)
-	bufMu.Unlock()
-
-	if !ok || len(buf.Items) == 0 {
-		return
-	}
-
-	buf.Mu.Lock()
-	items := buf.Items
-	bc := buf.Bc
-	buf.Mu.Unlock()
-
-	bc.sendAlbumToTelegram(items)
-}
-
-func (bc *bridgeContext) sendAlbumToTelegram(items []MediaItem) {
-	if len(items) == 0 {
-		return
-	}
-
-	if len(items) == 1 {
-		item := items[0]
-		cap := bc.bridgedText
-		addCaption(&cap, item.Caption)
-		if item.Type == "photo" {
-			bc.tgBot.SendPhoto(bc.cfg.Telegram.TargetChatID, &gotgbot.FileReader{Data: bytes.NewReader(item.Data)},
-				&gotgbot.SendPhotoOpts{Caption: cap, HasSpoiler: item.Spoiler, ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId})
-		} else {
-			bc.tgBot.SendVideo(bc.cfg.Telegram.TargetChatID, &gotgbot.FileReader{Data: bytes.NewReader(item.Data)},
-				&gotgbot.SendVideoOpts{Caption: cap, HasSpoiler: item.Spoiler, ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId})
-		}
-		return
-	}
-
-	medias := make([]gotgbot.InputMedia, len(items))
-	for i, item := range items {
-		cap := ""
-		if i == 0 {
-			cap = bc.bridgedText
-			addCaption(&cap, item.Caption)
-		}
-
-		if item.Type == "photo" {
-			m := &gotgbot.InputMediaPhoto{Media: &gotgbot.FileReader{Data: bytes.NewReader(item.Data)}, HasSpoiler: item.Spoiler, Caption: cap, ParseMode: gotgbot.ParseModeHTML}
-			medias[i] = m
-		} else {
-			m := &gotgbot.InputMediaVideo{Media: &gotgbot.FileReader{Data: bytes.NewReader(item.Data)}, HasSpoiler: item.Spoiler, Caption: cap, ParseMode: gotgbot.ParseModeHTML}
-			medias[i] = m
-		}
-	}
-
-	msgs, err := bc.tgBot.SendMediaGroup(bc.cfg.Telegram.TargetChatID, medias,
-		&gotgbot.SendMediaGroupOpts{ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId})
-
-	if err != nil {
-		bc.sendFallbackText(fmt.Sprintf("\n<i>Album failed: %v</i>", err))
-		return
-	}
-
-	for _, msg := range msgs {
-		if msg.MessageId != 0 {
-			database.MsgIdAddNewPair(bc.msgId, bc.senderStr, bc.chatStr, bc.cfg.Telegram.TargetChatID, msg.MessageId, msg.MessageThreadId)
-		}
-	}
 }

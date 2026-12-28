@@ -59,6 +59,7 @@ func AutoMigrate() error {
 		&ContactName{},
 		&ChatEphemeralSettings{},
 		&MessageReceipt{},
+		&PollOption{},
 	)
 	if err != nil {
 		return err

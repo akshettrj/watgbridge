@@ -40,9 +40,12 @@ type Config struct {
 		SkipStartupMessage  bool    `yaml:"skip_startup_message"`
 		SpoilerViewOnce     bool    `yaml:"spoiler_as_viewonce"`
 		Reactions           bool    `yaml:"reactions"`
+		PollVotes           bool    `yaml:"poll_votes"`
 		TagAllEnabled       bool    `yaml:"tag_all_enabled"`
 		AutoReactWhenAllRead bool   `yaml:"auto_react_when_all_read"`
 		AutoReactRemoveAfter int64  `yaml:"auto_react_remove_after_seconds"`
+		SendLinkPreviews     bool   `yaml:"send_link_previews"`
+		LinkPreviewsForBots  bool   `yaml:"send_link_previews_for_bots"`
 	} `yaml:"telegram"`
 
 	WhatsApp struct {
@@ -83,6 +86,8 @@ type Config struct {
 		AudioStickerMode               string   `yaml:"audio_sticker_mode"`
 		AlbumGrouping                  bool     `yaml:"album_grouping"`
 		AlbumTimeoutSeconds            int      `yaml:"album_timeout_seconds"`
+		AskPhoneForMissing             bool     `yaml:"ask_phone_for_missing"`
+		NotifyMissingMessages          bool     `yaml:"notify_missing_messages"`
 	} `yaml:"whatsapp"`
 
 	Database map[string]string `yaml:"database"`
@@ -180,4 +185,7 @@ func (cfg *Config) SetDefaults() {
 	cfg.WhatsApp.AudioStickerMode = "none"
 	cfg.WhatsApp.AlbumGrouping = true
 	cfg.WhatsApp.AlbumTimeoutSeconds = 2
+	cfg.WhatsApp.NotifyMissingMessages = true
+	cfg.Telegram.SendLinkPreviews = true
+	cfg.Telegram.PollVotes = true
 }

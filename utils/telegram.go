@@ -413,6 +413,8 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 		replyRemoteJID = quotedWaChatID
 	}
 
+	msgToForward = audioAsDocumentIfUnplayable(msgToForward)
+
 	if msgToForward.Photo != nil && len(msgToForward.Photo) > 0 {
 
 		bestPhoto := msgToForward.Photo[0]
@@ -446,7 +448,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to upload image to WhatsApp", err)
 		}
 
-		thumbBytes, _ := GenerateVideoThumbnail(imageBytes)
+		thumbBytes := imageThumbnail(imageBytes)
 
 		msgToSend := &waE2E.Message{
 			ImageMessage: &waE2E.ImageMessage{
@@ -716,16 +718,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download audio from Telegram", err)
 		}
 
-		// Convert audio to a WhatsApp-compatible format
-		convertedAudioBytes, err := ConvertAudioToWhatsAppFormat(audioBytes, c.UpdateId)
-		if err != nil {
-			logger.Warn("failed to convert audio to WhatsApp format, using original",
-				zap.Error(err),
-			)
-			convertedAudioBytes = audioBytes
-		}
-
-		uploadedAudio, err := waClient.Upload(context.Background(), convertedAudioBytes, whatsmeow.MediaAudio)
+		uploadedAudio, err := waClient.Upload(context.Background(), audioBytes, whatsmeow.MediaAudio)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload audio to WhatsApp", err)
 		}
@@ -735,10 +728,10 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 				URL:           proto.String(uploadedAudio.URL),
 				DirectPath:    proto.String(uploadedAudio.DirectPath),
 				MediaKey:      uploadedAudio.MediaKey,
-				Mimetype:      proto.String("audio/ogg; codecs=opus"),
+				Mimetype:      proto.String(waAudioMimeType(msgToForward.Audio.MimeType, audioBytes)),
 				FileEncSHA256: uploadedAudio.FileEncSHA256,
 				FileSHA256:    uploadedAudio.FileSHA256,
-				FileLength:    proto.Uint64(uint64(len(convertedAudioBytes))),
+				FileLength:    proto.Uint64(uint64(len(audioBytes))),
 				Seconds:       proto.Uint32(uint32(msgToForward.Audio.Duration)),
 				PTT:           proto.Bool(false),
 				ContextInfo:   &waE2E.ContextInfo{},
@@ -787,16 +780,18 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download voice from Telegram", err)
 		}
 
-		// Convert voice note to a WhatsApp-compatible format
-		convertedVoiceBytes, err := ConvertAudioToWhatsAppFormat(voiceBytes, c.UpdateId)
-		if err != nil {
-			logger.Warn("failed to convert voice to WhatsApp format, using original",
-				zap.Error(err),
-			)
-			convertedVoiceBytes = voiceBytes
+		// Telegram voice notes normally are OGG Opus already, just like on
+		// WhatsApp. Only the odd client or bot sending something else needs this.
+		if !isOggOpus(voiceBytes) {
+			converted, err := ConvertAudioToWhatsAppFormat(voiceBytes, c.UpdateId)
+			if err != nil {
+				logger.Warn("failed to convert voice to WhatsApp format, using original", zap.Error(err))
+			} else {
+				voiceBytes = converted
+			}
 		}
 
-		uploadedVoice, err := waClient.Upload(context.Background(), convertedVoiceBytes, whatsmeow.MediaAudio)
+		uploadedVoice, err := waClient.Upload(context.Background(), voiceBytes, whatsmeow.MediaAudio)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload voice to WhatsApp", err)
 		}
@@ -806,10 +801,10 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 				URL:           proto.String(uploadedVoice.URL),
 				DirectPath:    proto.String(uploadedVoice.DirectPath),
 				MediaKey:      uploadedVoice.MediaKey,
-				Mimetype:      proto.String("audio/ogg; codecs=opus"),
+				Mimetype:      proto.String(waAudioMimeType(msgToForward.Voice.MimeType, voiceBytes)),
 				FileEncSHA256: uploadedVoice.FileEncSHA256,
 				FileSHA256:    uploadedVoice.FileSHA256,
-				FileLength:    proto.Uint64(uint64(len(convertedVoiceBytes))),
+				FileLength:    proto.Uint64(uint64(len(voiceBytes))),
 				Seconds:       proto.Uint32(uint32(msgToForward.Voice.Duration)),
 				PTT:           proto.Bool(true),
 				ContextInfo:   &waE2E.ContextInfo{},
@@ -1151,6 +1146,16 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.Conversation = proto.String(formattedText)
 		}
 
+		if wantsLinkPreview(cfg, msgToForward) {
+			extMsg := msgToSend.ExtendedTextMessage
+			if extMsg == nil {
+				extMsg = &waE2E.ExtendedTextMessage{Text: proto.String(formattedText)}
+			}
+			if WaAddLinkPreview(context.Background(), waClient, msgToForward, extMsg) {
+				msgToSend = &waE2E.Message{ExtendedTextMessage: extMsg}
+			}
+		}
+
 		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send message to WhatsApp", err)
@@ -1176,39 +1181,9 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 	}
 
 	if cfg.Telegram.SendMyReadReceipts {
-		unreadMsgs, err := database.MsgIdGetUnread(waChatJID.String())
-		if err != nil {
+		if err := waMarkChatRead(waClient, waChatJID); err != nil {
 			return TgReplyWithErrorByContext(b, c, "Message sent but failed to get unread messages to mark them read", err)
 		}
-
-		for sender, msgIds := range unreadMsgs {
-			senderJID, _ := WaParseJID(sender)
-			if waClient != nil && waClient.Store != nil && waClient.Store.ID.User != "" && senderJID.User == waClient.Store.ID.User {
-				for _, msgId := range msgIds {
-					database.MsgIdMarkRead(waChatJID.String(), msgId)
-				}
-				continue
-			}
-			if senderJID.ToNonAD().String() == waChatJID.ToNonAD().String() {
-				senderJID = waTypes.EmptyJID
-			}
-
-			err := waClient.MarkRead(context.Background(), msgIds, time.Now(), waChatJID, senderJID)
-			if err != nil {
-				logger.Warn(
-					"failed to mark messages as read",
-					zap.String("chat_id", waChatJID.String()),
-					zap.Any("msg_ids", msgIds),
-					zap.String("sender", senderJID.String()),
-				)
-			} else {
-				for _, msgId := range msgIds {
-					database.MsgIdMarkRead(waChatJID.String(), msgId)
-				}
-			}
-		}
-
-		// waClient.MarkRead(unreadMsgs, time.Now(), waChatJID, )
 	}
 
 	return nil

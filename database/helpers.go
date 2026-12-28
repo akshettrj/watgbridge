@@ -11,7 +11,8 @@ import (
 )
 
 func isSelfJID(participantId string) bool {
-	if state.State.WhatsAppClient == nil || state.State.WhatsAppClient.Store == nil {
+	if state.State.WhatsAppClient == nil || state.State.WhatsAppClient.Store == nil ||
+		state.State.WhatsAppClient.Store.ID == nil {
 		return false
 	}
 	selfUser := state.State.WhatsAppClient.Store.ID.User
@@ -20,6 +21,9 @@ func isSelfJID(participantId string) bool {
 	}
 	parsed, err := types.ParseJID(participantId)
 	if err == nil && parsed.User != "" {
+		if parsed.Server == types.HiddenUserServer {
+			return parsed.User == state.State.WhatsAppClient.Store.LID.User
+		}
 		return parsed.User == selfUser
 	}
 	user := participantId
@@ -113,7 +117,7 @@ func MsgIdGetUnread(waChatId string) (map[string]([]string), error) {
 	db := state.State.Database
 
 	var bridgePairs []MsgIdPair
-	res := db.Where("wa_chat_id = ? AND mark_read = false", waChatId).Find(&bridgePairs)
+	res := db.Where("wa_chat_id = ? AND mark_read = false", waChatId).Order("tg_msg_id").Find(&bridgePairs)
 
 	var msgIds = make(map[string]([]string))
 
@@ -128,6 +132,20 @@ func MsgIdGetUnread(waChatId string) (map[string]([]string), error) {
 	}
 
 	return msgIds, res.Error
+}
+
+// MsgIdMarkManyRead marks messages of a chat as read in one go.
+func MsgIdMarkManyRead(waChatId string, waMsgIds []string) error {
+	for start := 0; start < len(waMsgIds); start += 500 {
+		batch := waMsgIds[start:min(start+500, len(waMsgIds))]
+		err := state.State.Database.Model(&MsgIdPair{}).
+			Where("wa_chat_id = ? AND id IN ?", waChatId, batch).
+			Update("mark_read", true).Error
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func MsgIdMarkRead(waChatId, waMsgId string) error {
