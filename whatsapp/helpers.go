@@ -130,6 +130,12 @@ func getContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 	if ci := msg.GetListMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
+	if ci := msg.GetProductMessage().GetContextInfo(); ci != nil {
+		return ci
+	}
+	if ci := msg.GetOrderMessage().GetContextInfo(); ci != nil {
+		return ci
+	}
 	return nil
 }
 

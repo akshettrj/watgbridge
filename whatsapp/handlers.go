@@ -725,6 +725,8 @@ func MessageFromOthersEventHandler(text string, v *events.Message, isEdited bool
 				replyToMsgId = tgMsgId
 				threadId = tgThreadId
 				threadIdFound = true
+			} else if product := quotedProductText(contextInfo); product != "" {
+				bridgedText += product + "\n"
 			}
 		}
 	}
@@ -791,6 +793,10 @@ func MessageFromOthersEventHandler(text string, v *events.Message, isEdited bool
 		bc.handlePollMessage(v)
 	case v.Message.GetEventMessage() != nil:
 		bc.handleEventMessage(v)
+	case v.Message.GetProductMessage() != nil:
+		bc.handleProductMessage(v)
+	case v.Message.GetOrderMessage() != nil:
+		bc.handleOrderMessage(v)
 	default:
 		bc.handleTextOrReaction(text, v, isEdited, isDocument)
 	}
