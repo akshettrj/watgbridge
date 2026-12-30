@@ -441,7 +441,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download image from Telegram", err)
 		}
 
-		uploadedImage, err := waClient.Upload(context.Background(), imageBytes, whatsmeow.MediaImage)
+		uploadedImage, err := WaUploadMedia(context.Background(), waChatJID, imageBytes, whatsmeow.MediaImage)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload image to WhatsApp", err)
 		}
@@ -476,7 +476,12 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.ImageMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		if uploadedImage.MediaKey == nil {
+			// channel media has no key
+			msgToSend.ImageMessage.MediaKeyTimestamp = nil
+		}
+
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedImage))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send image to WhatsApp", err)
 		}
@@ -510,7 +515,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download video from Telegram", err)
 		}
 
-		uploadedVideo, err := waClient.Upload(context.Background(), videoBytes, whatsmeow.MediaVideo)
+		uploadedVideo, err := WaUploadMedia(context.Background(), waChatJID, videoBytes, whatsmeow.MediaVideo)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload video to WhatsApp", err)
 		}
@@ -546,7 +551,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.VideoMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedVideo))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send video to WhatsApp", err)
 		}
@@ -579,7 +584,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download video note from Telegram", err)
 		}
 
-		uploadedVideo, err := waClient.Upload(context.Background(), videoBytes, whatsmeow.MediaVideo)
+		uploadedVideo, err := WaUploadMedia(context.Background(), waChatJID, videoBytes, whatsmeow.MediaVideo)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload video note to WhatsApp", err)
 		}
@@ -613,7 +618,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.PtvMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedVideo))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send video note to WhatsApp", err)
 		}
@@ -646,7 +651,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download animation from Telegram", err)
 		}
 
-		uploadedAnimation, err := waClient.Upload(context.Background(), animationBytes, whatsmeow.MediaVideo)
+		uploadedAnimation, err := WaUploadMedia(context.Background(), waChatJID, animationBytes, whatsmeow.MediaVideo)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload animation to WhatsApp", err)
 		}
@@ -683,7 +688,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.VideoMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedAnimation))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send animation to WhatsApp", err)
 		}
@@ -725,7 +730,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			convertedAudioBytes = audioBytes
 		}
 
-		uploadedAudio, err := waClient.Upload(context.Background(), convertedAudioBytes, whatsmeow.MediaAudio)
+		uploadedAudio, err := WaUploadMedia(context.Background(), waChatJID, convertedAudioBytes, whatsmeow.MediaAudio)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload audio to WhatsApp", err)
 		}
@@ -754,7 +759,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.AudioMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedAudio))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send audio to WhatsApp", err)
 		}
@@ -796,7 +801,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			convertedVoiceBytes = voiceBytes
 		}
 
-		uploadedVoice, err := waClient.Upload(context.Background(), convertedVoiceBytes, whatsmeow.MediaAudio)
+		uploadedVoice, err := WaUploadMedia(context.Background(), waChatJID, convertedVoiceBytes, whatsmeow.MediaAudio)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload voice to WhatsApp", err)
 		}
@@ -825,7 +830,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.AudioMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedVoice))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send voice to WhatsApp", err)
 		}
@@ -858,7 +863,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			return TgReplyWithErrorByContext(b, c, "Failed to download document from Telegram", err)
 		}
 
-		uploadedDocument, err := waClient.Upload(context.Background(), documentBytes, whatsmeow.MediaDocument)
+		uploadedDocument, err := WaUploadMedia(context.Background(), waChatJID, documentBytes, whatsmeow.MediaDocument)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload document to WhatsApp", err)
 		}
@@ -888,7 +893,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.DocumentMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedDocument))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send document to WhatsApp", err)
 		}
@@ -948,7 +953,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			}
 		}
 
-		uploadedSticker, err := waClient.Upload(context.Background(), stickerBytes, whatsmeow.MediaImage)
+		uploadedSticker, err := WaUploadMedia(context.Background(), waChatJID, stickerBytes, whatsmeow.MediaImage)
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to upload sticker to WhatsApp", err)
 		}
@@ -977,7 +982,7 @@ func TgSendToWhatsApp(b *gotgbot.Bot, c *ext.Context,
 			msgToSend.StickerMessage.ContextInfo.Expiration = &ephemeralTimer
 		}
 
-		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend)
+		sentMsg, err := waClient.SendMessage(context.Background(), waChatJID, msgToSend, WaMediaSendExtra(waChatJID, uploadedSticker))
 		if err != nil {
 			return TgReplyWithErrorByContext(b, c, "Failed to send sticker to WhatsApp", err)
 		}
