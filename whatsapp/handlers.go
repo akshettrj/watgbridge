@@ -34,6 +34,7 @@ type MediaItem struct {
 	Data    []byte
 	Caption string
 	Spoiler bool
+	Video   *waE2E.VideoMessage // nil for photos
 }
 
 type AlbumBuffer struct {
@@ -937,12 +938,19 @@ func (bc *bridgeContext) handleVideoMessage(v *events.Message) {
 				MessageThreadId: bc.threadId,
 			})
 	} else {
+		data, meta := utils.TgPrepareVideo(videoBytes, videoMsg)
+		fileToSend.Data = bytes.NewReader(data)
 		sentMsg, _ = bc.tgBot.SendVideo(bc.cfg.Telegram.TargetChatID, &fileToSend,
 			&gotgbot.SendVideoOpts{
-				Caption:         bc.bridgedText,
-				ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
-				HasSpoiler:      videoMsg.GetViewOnce(),
-				MessageThreadId: bc.threadId,
+				Caption:           bc.bridgedText,
+				ReplyParameters:   utils.TgMakeReplyParameters(bc.replyToMsgId, 0),
+				HasSpoiler:        videoMsg.GetViewOnce(),
+				MessageThreadId:   bc.threadId,
+				Duration:          meta.Duration,
+				Width:             meta.Width,
+				Height:            meta.Height,
+				Thumbnail:         meta.ThumbnailFile(),
+				SupportsStreaming: meta.SupportsStreaming,
 			})
 	}
 	bc.savePair(sentMsg)
@@ -2247,7 +2255,7 @@ func (bc *bridgeContext) addMediaToAlbum(v *events.Message, typ string, data []b
 	buf.Mu.Lock()
 	defer buf.Mu.Unlock()
 
-	buf.Items = append(buf.Items, MediaItem{typ, data, caption, spoiler})
+	buf.Items = append(buf.Items, MediaItem{typ, data, caption, spoiler, v.Message.GetVideoMessage()})
 
 	if len(buf.Items) >= buf.Expected && buf.Expected > 0 {
 		if buf.Timer != nil {
@@ -2289,8 +2297,10 @@ func (bc *bridgeContext) sendAlbumToTelegram(items []MediaItem) {
 			bc.tgBot.SendPhoto(bc.cfg.Telegram.TargetChatID, &gotgbot.FileReader{Data: bytes.NewReader(item.Data)},
 				&gotgbot.SendPhotoOpts{Caption: cap, HasSpoiler: item.Spoiler, ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId})
 		} else {
-			bc.tgBot.SendVideo(bc.cfg.Telegram.TargetChatID, &gotgbot.FileReader{Data: bytes.NewReader(item.Data)},
-				&gotgbot.SendVideoOpts{Caption: cap, HasSpoiler: item.Spoiler, ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId})
+			data, meta := utils.TgPrepareVideo(item.Data, item.Video)
+			bc.tgBot.SendVideo(bc.cfg.Telegram.TargetChatID, &gotgbot.FileReader{Data: bytes.NewReader(data)},
+				&gotgbot.SendVideoOpts{Caption: cap, HasSpoiler: item.Spoiler, ReplyParameters: utils.TgMakeReplyParameters(bc.replyToMsgId, 0), MessageThreadId: bc.threadId,
+					Duration: meta.Duration, Width: meta.Width, Height: meta.Height, Thumbnail: meta.ThumbnailFile(), SupportsStreaming: meta.SupportsStreaming})
 		}
 		return
 	}
@@ -2307,7 +2317,9 @@ func (bc *bridgeContext) sendAlbumToTelegram(items []MediaItem) {
 			m := &gotgbot.InputMediaPhoto{Media: &gotgbot.FileReader{Data: bytes.NewReader(item.Data)}, HasSpoiler: item.Spoiler, Caption: cap, ParseMode: gotgbot.ParseModeHTML}
 			medias[i] = m
 		} else {
-			m := &gotgbot.InputMediaVideo{Media: &gotgbot.FileReader{Data: bytes.NewReader(item.Data)}, HasSpoiler: item.Spoiler, Caption: cap, ParseMode: gotgbot.ParseModeHTML}
+			data, meta := utils.TgPrepareVideo(item.Data, item.Video)
+			m := &gotgbot.InputMediaVideo{Media: &gotgbot.FileReader{Data: bytes.NewReader(data)}, HasSpoiler: item.Spoiler, Caption: cap, ParseMode: gotgbot.ParseModeHTML,
+				Duration: meta.Duration, Width: meta.Width, Height: meta.Height, Thumbnail: meta.ThumbnailFile(), SupportsStreaming: meta.SupportsStreaming}
 			medias[i] = m
 		}
 	}
